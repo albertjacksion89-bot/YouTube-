@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ट्रांस्क्रिप्ट PDF</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<style>
+/* Layout: एक कॉलम। ऊपर लिंक वाला पैनल, नीचे ट्रांस्क्रिप्ट एडिटर और PDF बटन। */
+:root{
+  --bg:#F3F5F7; --surface:#FFFFFF; --ink:#111820; --muted:#566170; --line:#D9DEE4;
+  --accent:#0B7A75; --accent-ink:#FFFFFF; --accent-soft:#E2F1F0;
+  --danger:#B3261E; --ok:#14733F;
+  --font:'Hind',system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans Devanagari','Noto Sans',sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0E1318; --surface:#161C23; --ink:#E7ECF1; --muted:#9BA7B4; --line:#2A323C;
+    --accent:#3FBFB8; --accent-ink:#062321; --accent-soft:#12302F;
+    --danger:#FF8A80; --ok:#6FD39A;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.6}
+.wrap{max-width:760px;margin:0 auto;padding:28px 16px 56px}
+h1{font-size:clamp(1.9rem,6vw,2.6rem);line-height:1.2;margin:0 0 8px;font-weight:700}
+h1 .arrow{color:var(--accent)}
+.lead{margin:0;color:var(--muted);max-width:56ch}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:18px}
+label.lbl{display:block;font-weight:600;margin-bottom:8px}
+input[type=url],input[type=text],select,textarea{
+  width:100%;font:inherit;color:var(--ink);background:var(--bg);
+  border:1px solid var(--line);border-radius:10px;padding:11px 12px
+}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,summary:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px
+}
+textarea{min-height:320px;resize:vertical;line-height:1.75;font-size:15px}
+button{
+  font:inherit;font-weight:600;min-height:46px;padding:0 18px;border-radius:10px;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer
+}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row input{flex:1 1 260px;min-width:0}
+.opts{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.opts label{display:flex;align-items:center;gap:8px}
+.opts select{width:auto;max-width:100%}
+.opts input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+#status{margin:14px 0 0;min-height:1.6em;color:var(--muted)}
+#status.err{color:var(--danger)}
+#status.ok{color:var(--ok)}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.head .lbl{margin:0}
+#stats{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
+#title{margin-bottom:10px}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.actions .primary{flex:1 1 220px}
+#prog{margin-top:14px}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s linear}
+#progtxt{display:block;margin-top:6px;font-size:.9rem;color:var(--muted);font-variant-numeric:tabular-nums}
+details{margin-top:18px;color:var(--muted)}
+summary{cursor:pointer;font-weight:600;color:var(--ink)}
+details ol{padding-left:1.3em;margin:10px 0 0}
+details li{margin-bottom:6px}
+@media (max-width:520px){
+  .row button{flex:1 1 100%}
+  .actions button{flex:1 1 100%}
+}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+
+/* PDF के पेज: स्क्रीन पर नहीं दिखते, सिर्फ़ इमेज बनाने के लिए */
+#stage{position:fixed;left:-10000px;top:0;pointer-events:none}
+.pdf-page{width:794px;height:1123px;padding:64px 64px 80px;background:#fff;color:#111;position:relative;overflow:hidden;font-family:var(--font)}
+.pdf-body{width:666px;display:flow-root;font:400 15px/1.75 var(--font);color:#111;letter-spacing:normal;text-align:left;overflow-wrap:anywhere}
+.pdf-body p{margin:0 0 .7em}
+.pdf-body .ts{color:#0B7A75;font-weight:600}
+.doc-head{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid #CFD6DD}
+.doc-head h2{font:700 24px/1.35 var(--font);margin:0 0 6px;color:#111}
+.doc-sub{font:400 12px/1.4 var(--font);color:#5B6673}
+.pdf-foot{position:absolute;left:64px;right:64px;bottom:34px;display:flex;justify-content:space-between;gap:16px;font:400 11px/1.2 var(--font);color:#7A8591;border-top:1px solid #E3E7EB;padding-top:10px}
+.pdf-foot span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>ट्रांस्क्रिप्ट <span class="arrow">→ PDF</span></h1>
+    <p class="lead">यूट्यूब लिंक डालो, पूरा ट्रांस्क्रिप्ट निकालो और एक बटन से PDF डाउनलोड करो। कई घंटे लंबे वीडियो का ट्रांस्क्रिप्ट भी कॉपी किए बिना PDF बन जाता है।</p>
+  </header>
+
+  <section class="panel" aria-label="वीडियो लिंक">
+    <label class="lbl" for="url">यूट्यूब वीडियो लिंक</label>
+    <div class="row">
+      <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…">
+      <button id="go" class="primary" type="button">ट्रांस्क्रिप्ट निकालो</button>
+    </div>
+    <div class="opts">
+      <label for="lang">भाषा
+        <select id="lang" disabled><option>अपने आप चुनेगा</option></select>
+      </label>
+      <label for="ts"><input type="checkbox" id="ts"> टाइमस्टैम्प के साथ</label>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="panel" aria-label="ट्रांस्क्रिप्ट">
+    <div class="head">
+      <label class="lbl" for="tx">ट्रांस्क्रिप्ट</label>
+      <span id="stats"></span>
+    </div>
+    <input id="title" type="text" autocomplete="off" placeholder="PDF का टाइटल (वीडियो का नाम अपने आप आ जाएगा)">
+    <textarea id="tx" spellcheck="false" placeholder="यहाँ ट्रांस्क्रिप्ट अपने आप आ जाएगा। ऑटो न चले तो YouTube से कॉपी करके खुद पेस्ट कर सकते हो, PDF वैसे ही बनेगा।"></textarea>
+    <div class="actions">
+      <button id="copy" type="button">कॉपी करो</button>
+      <button id="strip" type="button">टाइमस्टैम्प हटाओ</button>
+      <button id="pdf" class="primary" type="button" disabled>PDF डाउनलोड करो</button>
+    </div>
+    <div id="prog" hidden>
+      <div class="bar"><i id="barfill"></i></div>
+      <span id="progtxt"></span>
+    </div>
+  </section>
+
+  <details>
+    <summary>ऑटो नहीं चला? ट्रांस्क्रिप्ट खुद कॉपी करने का तरीका</summary>
+    <ol>
+      <li>कंप्यूटर या मोबाइल ब्राउज़र में वीडियो खोलो और description में "…more" दबाओ।</li>
+      <li>नीचे "Show transcript" दबाओ।</li>
+      <li>पूरा ट्रांस्क्रिप्ट सेलेक्ट करके कॉपी करो और ऊपर वाले ट्रांस्क्रिप्ट बॉक्स में पेस्ट करो।</li>
+      <li>टाइमस्टैम्प नहीं चाहिए तो "टाइमस्टैम्प हटाओ" दबाओ, फिर "PDF डाउनलोड करो"।</li>
+    </ol>
+  </details>
+</div>
+
+<div id="stage" aria-hidden="true"><div id="probe" class="pdf-body"></div></div>
+
+<script>
+'use strict';
+
+/* ---------- सादे फ़ंक्शन (टेस्ट के लिए अलग) ---------- */
+// <pure>
+function parseId(s){
+  s=(s||'').trim();
+  if(/^[\w-]{11}$/.test(s)) return s;
+  var u;
+  try{ u=new URL(/^https?:\/\//i.test(s)?s:'https://'+s); }catch(e){ return null; }
+  var h=u.hostname.replace(/^www\./,'').replace(/^m\./,'');
+  var id=null;
+  if(h==='youtu.be'){ id=u.pathname.slice(1).split('/')[0]; }
+  else if(h==='youtube.com'||h==='youtube-nocookie.com'||h==='music.youtube.com'){
+    if(u.pathname==='/watch'){ id=u.searchParams.get('v'); }
+    else{ var m=u.pathname.match(/^\/(?:shorts|embed|live|v)\/([\w-]{11})/); if(m) id=m[1]; }
+  }
+  return (id&&/^[\w-]{11}$/.test(id))?id:null;
+}
+
+function sliceArray(s,from){
+  var i=s.indexOf('[',from);
+  if(i<0) return null;
+  var depth=0,inStr=false,esc=false;
+  for(var j=i;j<s.length;j++){
+    var c=s[j];
+    if(inStr){
+      if(esc) esc=false;
+      else if(c==='\\') esc=true;
+      else if(c==='"') inStr=false;
+      continue;
+    }
+    if(c==='"') inStr=true;
+    else if(c==='[') depth++;
+    else if(c===']'){ depth--; if(depth===0) return s.slice(i,j+1); }
+  }
+  return null;
+}
+
+function fmt(sec){
+  sec=Math.floor(sec);
+  var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;
+  var p=function(n){ return String(n).padStart(2,'0'); };
+  return h?(h+':'+p(m)+':'+p(x)):(p(m)+':'+p(x));
+}
+
+function paragraphize(str){
+  var words=str.split(/\s+/).filter(Boolean),out=[],cur=[];
+  for(var i=0;i<words.length;i++){
+    var w=words[i];
+    cur.push(w);
+    var end=/[.?!।]$/.test(w);
+    if((cur.length>=80&&end)||cur.length>=140){ out.push(cur.join(' ')); cur=[]; }
+  }
+  if(cur.length) out.push(cur.join(' '));
+  return out.join('\n\n');
+}
+
+function buildText(segs,withTs){
+  if(!withTs) return paragraphize(segs.map(function(s){return s.text;}).join(' '));
+  var lines=[],cs=null,buf=[];
+  for(var i=0;i<segs.length;i++){
+    var s=segs[i];
+    if(cs===null) cs=s.t;
+    if(s.t-cs>=30&&buf.length){ lines.push('['+fmt(cs)+'] '+buf.join(' ')); cs=s.t; buf=[]; }
+    buf.push(s.text);
+  }
+  if(buf.length) lines.push('['+fmt(cs)+'] '+buf.join(' '));
+  return lines.join('\n\n');
+}
+
+function stripTimestamps(t){
+  var cleaned=t.split(/\n/)
+    .map(function(l){ return l.replace(/^\s*[\[(]?\d{1,2}:\d{2}(?::\d{2})?[\])]?\s*/,'').trim(); })
+    .filter(Boolean).join(' ');
+  return paragraphize(cleaned);
+}
+
+function esc(s){
+  return String(s).replace(/[&<>"']/g,function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+
+function paraHTML(p){
+  var m=p.match(/^(\[\d{1,2}:\d{2}(?::\d{2})?\])\s+([\s\S]*)$/);
+  return m?('<span class="ts">'+esc(m[1])+'</span> '+esc(m[2])):esc(p);
+}
+// </pure>
+
+/* ---------- पेज की स्थिति ---------- */
+var $=function(id){ return document.getElementById(id); };
+var state={videoId:null,tracks:[],segs:[],dirty:false,titleTouched:false,busy:false};
+
+function setStatus(msg,kind){
+  var el=$('status');
+  el.textContent=msg||'';
+  el.className=kind||'';
+}
+
+function updateStats(){
+  var t=$('tx').value.trim();
+  var words=t?t.split(/\s+/).filter(Boolean).length:0;
+  $('stats').textContent=words?(words.toLocaleString('hi-IN')+' शब्द'):'';
+  $('pdf').disabled=!t||state.busy;
+}
+
+function setBusy(b){
+  state.busy=b;
+  $('go').disabled=b;
+  $('lang').disabled=b||state.tracks.length<2;
+  updateStats();
+}
+
+/* ---------- यूट्यूब से ट्रांस्क्रिप्ट लाना ---------- */
+var PROXIES=[
+  function(u){ return 'https://api.allorigins.win/raw?url='+encodeURIComponent(u); },
+  function(u){ return 'https://corsproxy.io/?url='+encodeURIComponent(u); },
+  function(u){ return 'https://api.codetabs.com/v1/proxy/?quest='+encodeURIComponent(u); }
+];
+
+async function viaProxy(url,ok){
+  var last=null;
+  for(var i=0;i<PROXIES.length;i++){
+    var ctrl=new AbortController();
+    var to=setTimeout(function(){ ctrl.abort(); },25000);
+    try{
+      var r=await fetch(PROXIES[i](url),{signal:ctrl.signal});
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      var t=await r.text();
+      if(!ok(t)) throw new Error('bad-body');
+      return t;
+    }catch(e){ last=e; }
+    finally{ clearTimeout(to); }
+  }
+  throw last||new Error('no-proxy');
+}
+
+function decodeEntities(s){
+  return new DOMParser().parseFromString(s,'text/html').documentElement.textContent;
+}
+
+function parseTitle(html){
+  var m=html.match(/"videoDetails":\{"videoId":"[^"]+","title":"((?:[^"\\]|\\.)*)"/);
+  if(m){ try{ return JSON.parse('"'+m[1]+'"'); }catch(e){} }
+  var t=html.match(/<title>([^<]*)<\/title>/);
+  return t?decodeEntities(t[1]).replace(/\s*-\s*YouTube\s*$/,''):'';
+}
+
+function parseTracks(html){
+  var i=html.indexOf('"captionTracks":');
+  if(i<0) return [];
+  var arr=sliceArray(html,i);
+  if(!arr) return [];
+  try{ return JSON.parse(arr); }catch(e){ return []; }
+}
+
+function pickTrack(tracks){
+  var prefs=['hi','en'];
+  for(var k=0;k<prefs.length;k++){
+    var m=tracks.filter(function(t){ return (t.languageCode||'').indexOf(prefs[k])===0; });
+    if(m.length) return tracks.indexOf(m.find(function(t){ return t.kind!=='asr'; })||m[0]);
+  }
+  var manual=tracks.find(function(t){ return t.kind!=='asr'; });
+  return tracks.indexOf(manual||tracks[0]);
+}
+
+function trackLabel(t){
+  var n=(t.name&&(t.name.simpleText||(t.name.runs&&t.name.runs[0]&&t.name.runs[0].text)))||t.languageCode||'भाषा';
+  return n+(t.kind==='asr'?' (अपने आप बने कैप्शन)':'');
+}
+
+async function loadTrack(track){
+  var base=track.baseUrl.replace(/&fmt=[^&]*/,'')+'&fmt=json3';
+  var txt=await viaProxy(base,function(t){ return t.trim().charAt(0)==='{'; });
+  var data=JSON.parse(txt);
+  var segs=(data.events||[]).filter(function(e){ return e.segs; }).map(function(e){
+    return {t:(e.tStartMs||0)/1000,text:e.segs.map(function(s){ return s.utf8||''; }).join('').replace(/\s+/g,' ').trim()};
+  }).filter(function(s){ return s.text; });
+  if(!segs.length){ var err=new Error('empty'); err.code='EMPTY'; throw err; }
+  state.segs=segs;
+  $('tx').value=buildText(segs,$('ts').checked);
+  state.dirty=false;
+  updateStats();
+}
+
+async function onGo(){
+  var id=parseId($('url').value);
+  if(!id){ setStatus('लिंक सही नहीं लग रहा। पूरा यूट्यूब लिंक पेस्ट करो।','err'); return; }
+  state.videoId=id;
+  setBusy(true);
+  setStatus('वीडियो की जानकारी ला रहा हूँ…');
+  try{
+    var html=await viaProxy('https://www.youtube.com/watch?v='+id+'&hl=en',function(t){ return t.indexOf('ytInitialPlayerResponse')>=0; });
+    var title=parseTitle(html);
+    if(title&&!state.titleTouched) $('title').value=title;
+    var tracks=parseTracks(html);
+    if(!tracks.length){ var e0=new Error('no captions'); e0.code='NO_CAPTIONS'; throw e0; }
+    state.tracks=tracks;
+    var sel=$('lang');
+    sel.innerHTML='';
+    tracks.forEach(function(t,i){
+      var o=document.createElement('option');
+      o.value=String(i);
+      o.textContent=trackLabel(t);
+      sel.appendChild(o);
+    });
+    var pick=pickTrack(tracks);
+    sel.value=String(pick);
+    setStatus('ट्रांस्क्रिप्ट डाउनलोड हो रहा है…');
+    await loadTrack(tracks[pick]);
+    setStatus('ट्रांस्क्रिप्ट तैयार है। अब PDF डाउनलोड कर सकते हो।','ok');
+  }catch(e){
+    if(e&&e.code==='NO_CAPTIONS'){
+      setStatus('इस वीडियो में कैप्शन या ट्रांस्क्रिप्ट उपलब्ध नहीं है।','err');
+    }else{
+      setStatus('ऑटो तरीके से ट्रांस्क्रिप्ट नहीं आ पाया (फ्री प्रॉक्सी कभी-कभी रुक जाती है)। नीचे के सबसे आख़िरी बॉक्स में बताया तरीका अपनाकर ट्रांस्क्रिप्ट खुद पेस्ट कर दो, PDF वैसे ही बनेगा।','err');
+      var d=document.querySelector('details'); if(d) d.open=true;
+    }
+  }finally{
+    setBusy(false);
+  }
+}
+
+async function onLang(){
+  var tr=state.tracks[Number($('lang').value)];
+  if(!tr) return;
+  setBusy(true);
+  setStatus('ट्रांस्क्रिप्ट डाउनलोड हो रहा है…');
+  try{
+    await loadTrack(tr);
+    setStatus('ट्रांस्क्रिप्ट तैयार है।','ok');
+  }catch(e){
+    setStatus('यह भाषा नहीं आ पाई। दूसरी भाषा चुनकर देखो।','err');
+  }finally{
+    setBusy(false);
+  }
+}
+
+function onTs(){
+  if(!state.segs.length) return;
+  if(state.dirty){
+    $('ts').checked=!$('ts').checked;
+    setStatus('तुमने ट्रांस्क्रिप्ट में बदलाव किया है, इसलिए टाइमस्टैम्प का विकल्प नहीं बदल रहा। फिर से "ट्रांस्क्रिप्ट निकालो" दबाओ।','err');
+    return;
+  }
+  $('tx').value=buildText(state.segs,$('ts').checked);
+  updateStats();
+}
+
+/* ---------- कॉपी और सफ़ाई ---------- */
+async function onCopy(){
+  var ta=$('tx');
+  if(!ta.value.trim()){ setStatus('कॉपी करने के लिए अभी कुछ नहीं है।','err'); return; }
+  try{
+    await navigator.clipboard.writeText(ta.value);
+    setStatus('कॉपी हो गया।','ok');
+  }catch(e){
+    ta.select();
+    try{ document.execCommand('copy'); setStatus('कॉपी हो गया।','ok'); }
+    catch(e2){ setStatus('कॉपी नहीं हो पाया। बॉक्स में टेक्स्ट सेलेक्ट करके खुद कॉपी करो।','err'); }
+  }
+}
+
+function onStrip(){
+  var ta=$('tx');
+  if(!ta.value.trim()) return;
+  ta.value=stripTimestamps(ta.value);
+  state.dirty=true;
+  $('ts').checked=false;
+  updateStats();
+  setStatus('टाइमस्टैम्प हटा दिए।','ok');
+}
+
+/* ---------- PDF बनाना ---------- */
+var PW=794,PH=1123,PADT=64,PADB=80;
+var MAXH=PH-PADT-PADB-4;
+var tick=function(){ return new Promise(function(r){ setTimeout(r,0); }); };
+
+function showProg(frac,text){
+  $('prog').hidden=false;
+  $('barfill').style.width=Math.round(frac*100)+'%';
+  $('progtxt').textContent=text||'';
+}
+
+async function loadFonts(sample){
+  try{
+    await Promise.all([
+      document.fonts.load('400 15px Hind',sample),
+      document.fonts.load('600 15px Hind',sample),
+      document.fonts.load('700 24px Hind',sample)
+    ]);
+    await document.fonts.ready;
+  }catch(e){}
+}
+
+function headHTML(title,sub){
+  return '<div class="doc-head"><h2>'+esc(title)+'</h2><div class="doc-sub">'+esc(sub)+'</div></div>';
+}
+
+async function paginate(paras,head){
+  var probe=$('probe');
+  function fits(arr,pageIdx){
+    var h=pageIdx===0?head:'';
+    probe.innerHTML=h+arr.map(function(p){ return '<p>'+paraHTML(p)+'</p>'; }).join('');
+    return probe.offsetHeight<=MAXH;
+  }
+  var pages=[],cur=[];
+  for(var i=0;i<paras.length;i++){
+    var para=paras[i];
+    if(fits(cur.concat([para]),pages.length)){ cur.push(para); }
+    else{
+      var spaced=/\s/.test(para);
+      var units=spaced?para.split(/\s+/):Array.from(para);
+      var joiner=spaced?' ':'';
+      var rest=units;
+      while(rest.length){
+        var lo=0,hi=rest.length;
+        while(lo<hi){
+          var mid=Math.ceil((lo+hi)/2);
+          if(fits(cur.concat([rest.slice(0,mid).join(joiner)]),pages.length)) lo=mid; else hi=mid-1;
+        }
+        if(lo===0){
+          if(cur.length){ pages.push(cur); cur=[]; continue; }
+          lo=1;
+        }
+        cur.push(rest.slice(0,lo).join(joiner));
+        rest=rest.slice(lo);
+        if(rest.length){ pages.push(cur); cur=[]; }
+      }
+    }
+    if(i%20===0){
+      showProg(0.3*(i/paras.length),'पेज बाँट रहा हूँ…');
+      await tick();
+    }
+  }
+  if(cur.length) pages.push(cur);
+  probe.innerHTML='';
+  return pages;
+}
+
+function buildPage(parts,idx,total,title,head){
+  var el=document.createElement('div');
+  el.className='pdf-page';
+  el.innerHTML='<div class="pdf-body">'+(idx===0?head:'')+
+    parts.map(function(p){ return '<p>'+paraHTML(p)+'</p>'; }).join('')+
+    '</div><div class="pdf-foot"><span>'+esc(title)+'</span><span>'+(idx+1)+' / '+total+'</span></div>';
+  return el;
+}
+
+function safeName(s){
+  var n=s.replace(/[\\\/:*?"<>|%#&'\u0000-\u001f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80);
+  return (n||'YouTube-Transcript')+'.pdf';
+}
+
+async function makePdf(){
+  var raw=$('tx').value.trim();
+  if(!raw){ setStatus('पहले ट्रांस्क्रिप्ट निकालो या पेस्ट करो।','err'); return; }
+  if(!window.jspdf||!window.html2canvas){
+    setStatus('PDF की लाइब्रेरी लोड नहीं हुई। इंटरनेट चालू करके पेज रीफ्रेश करो।','err');
+    return;
+  }
+  setBusy(true);
+  $('pdf').disabled=true;
+  setStatus('');
+  var stage=$('stage');
+  try{
+    var title=$('title').value.trim()||'YouTube Transcript';
+    var sub=(state.videoId?('youtube.com/watch?v='+state.videoId+'  ·  '):'')+
+      new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+    var head=headHTML(title,sub);
+    var paras=raw.split(/\n+/).map(function(s){ return s.trim(); }).filter(Boolean);
+
+    showProg(0,'फ़ॉन्ट तैयार कर रहा हूँ…');
+    await loadFonts(raw.slice(0,3000));
+    var pages=await paginate(paras,head);
+
+    var jsPDF=window.jspdf.jsPDF;
+    var pdf=new jsPDF({unit:'mm',format:'a4',compress:true});
+    pdf.setProperties({title:title});
+    for(var i=0;i<pages.length;i++){
+      var el=buildPage(pages[i],i,pages.length,title,head);
+      stage.appendChild(el);
+      var canvas=await window.html2canvas(el,{scale:1.5,backgroundColor:'#ffffff',logging:false});
+      var img=canvas.toDataURL('image/jpeg',0.82);
+      if(i>0) pdf.addPage();
+      pdf.addImage(img,'JPEG',0,0,210,297,undefined,'FAST');
+      canvas.width=0; canvas.height=0;
+      stage.removeChild(el);
+      showProg(0.3+0.7*((i+1)/pages.length),'पेज '+(i+1)+' / '+pages.length+' बन रहा है…');
+      await tick();
+    }
+    showProg(1,'PDF सेव हो रहा है…');
+    pdf.save(safeName(title));
+    setStatus('PDF तैयार है: '+pages.length+' पेज।','ok');
+  }catch(e){
+    setStatus('PDF बनाते समय गड़बड़ हुई। पेज रीफ्रेश करके फिर कोशिश करो। बहुत लंबा ट्रांस्क्रिप्ट हो तो उसे दो हिस्सों में बाँटकर दो PDF बना लो।','err');
+  }finally{
+    var left=stage.querySelectorAll('.pdf-page'); left.forEach(function(n){ n.remove(); });
+    setTimeout(function(){ $('prog').hidden=true; },1500);
+    setBusy(false);
+  }
+}
+
+/* ---------- जोड़ना ---------- */
+$('go').addEventListener('click',onGo);
+$('url').addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); onGo(); } });
+$('lang').addEventListener('change',onLang);
+$('ts').addEventListener('change',onTs);
+$('copy').addEventListener('click',onCopy);
+$('strip').addEventListener('click',onStrip);
+$('pdf').addEventListener('click',makePdf);
+$('tx').addEventListener('input',function(){ state.dirty=true; updateStats(); });
+$('title').addEventListener('input',function(){ state.titleTouched=true; });
+updateStats();
+</script>
+</body>
+</html>
